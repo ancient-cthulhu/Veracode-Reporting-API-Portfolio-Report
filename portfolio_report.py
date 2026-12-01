@@ -72,7 +72,6 @@ COUNT_COLUMNS = ("open", "open_very_high", "open_high", "open_policy_violations"
                  "security_debt", "fixed_in_window", "mitigations_pending")
 
 
-# --------------------------------------------------------------------------- setup
 
 def load_credentials_env() -> None:
     """Accept VERACODE_API_ID / VERACODE_API_KEY (the names used across these tools)."""
@@ -161,7 +160,6 @@ def check_response(resp: requests.Response, what: str) -> dict:
     return resp.json()
 
 
-# --------------------------------------------------------------------------- dates
 
 def six_months_ago(today: dt.date) -> dt.date:
     year, month = (today.year, today.month - 6) if today.month > 6 else (today.year - 1, today.month + 6)
@@ -197,7 +195,6 @@ def parse_date(value: Any) -> dt.date | None:
         return None
 
 
-# --------------------------------------------------------------------------- reporting API
 
 def request_report(session: requests.Session, base: str, payload: dict) -> str:
     data = check_response(send(session, "POST", base + REPORT_PATH, json=payload),
@@ -281,7 +278,6 @@ def fetch_applications(session: requests.Session, base: str) -> list[dict] | Non
             return apps
 
 
-# --------------------------------------------------------------------------- normalization
 
 def _int(value: Any) -> int | None:
     try:
@@ -326,7 +322,6 @@ def enrich_finding(f: dict, today: dt.date, window: tuple[dt.date, dt.date] | No
     sev = _int(f.get("severity"))
     open_ = is_open(f)
     found = parse_date(f.get("found_date"))
-    # A reopened finding can keep its old fixed_date; only closed findings count as fixed.
     fixed = None if open_ else parse_date(f.get("fixed_date"))
     grace = parse_date(f.get("grace_period_expiry_date"))
     f["severity"] = sev
@@ -344,7 +339,6 @@ def scan_key(s: dict) -> tuple:
     return (str(s.get("app_id")), str(s.get("scan_id")), str(s.get("analysis_unit_id") or ""))
 
 
-# --------------------------------------------------------------------------- analysis
 
 PASS_LABELS = {"Passed", "Pass"}
 UNASSESSED = {None, "", "Not Assessed", "Calculating", "Determining", "Vendor Review"}
@@ -357,7 +351,6 @@ SCAN_TYPE_LABELS = {"STATIC": "SAST", "Static Analysis": "SAST", "DYNAMIC": "DAS
 COVERAGE_TYPES = ("SAST", "SCA", "DAST", "Manual")
 DEBT_DAYS = 365
 AGE_BUCKETS = ((30, "0-30"), (90, "31-90"), (180, "91-180"), (365, "181-365"), (None, "365+"))
-# Veracode State of Software Security 2025, leading vs lagging organizations.
 BENCH_PREVALENCE = "leaders < 43%, laggards 86%"
 BENCH_CAPACITY = "leaders 10%+, laggards ~1%"
 BENCH_HALF_LIFE = "leaders ~35 days, laggards 365+"
@@ -441,8 +434,6 @@ def build_app_rows(findings: list[dict], scans: list[dict], apps: list[dict] | N
         r["teams"] = ", ".join(sorted(t.get("team_name") for t in profile.get("teams") or [] if t.get("team_name")))
         crit = CRITICALITY.get(str(profile.get("business_criticality") or "").upper())
         r["business_criticality"] = crit[0] if crit else None
-        # The app's current status wins over the last scan's: grace-period expiry, approved
-        # mitigations and policy changes move it without a new scan.
         policies = profile.get("policies") or []
         current = compliance_label(policies[0].get("policy_compliance_status")) if policies else None
         r["policy_compliance"] = current or r["policy_compliance"]
@@ -545,7 +536,6 @@ GROUP_HEADERS = ["Apps", "Passing policy", "Scanned in {d} days", "Open VH", "Op
                  "Overdue", "Debt > 1 year", "Fix capacity / month", "Median days to fix"]
 
 
-# --------------------------------------------------------------------------- markdown
 
 def md_table(headers: list[str], rows: list[list[Any]]) -> str:
     def cell(v: Any) -> str:
@@ -771,7 +761,6 @@ def render_markdown(findings: list[dict], scans: list[dict], app_rows: list[dict
     return "\n".join(out).rstrip() + "\n"
 
 
-# --------------------------------------------------------------------------- output
 
 def write_csv(path: Path, rows: list[dict], columns: list[str]) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -796,7 +785,6 @@ def write_json(path: Path, data: Any) -> None:
     tmp.replace(path)
 
 
-# --------------------------------------------------------------------------- main
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Veracode portfolio review via the Reporting API.")
@@ -825,7 +813,6 @@ def main(argv: list[str] | None = None) -> int:
 
     common: dict[str, Any] = {
         "last_updated_start_date": f"{start} 00:00:00",
-        # The end bound is exclusive at 00:00:00, so the next day covers all of end_date.
         "last_updated_end_date": f"{end + dt.timedelta(days=1)} 00:00:00",
     }
     if not args.include_sandbox:
@@ -858,7 +845,6 @@ def main(argv: list[str] | None = None) -> int:
     log.info("Findings %d (%d duplicates removed), scans %d, apps %d",
              len(findings), raw_count - len(findings), len(scans), len(app_rows))
 
-    # Drop grouping columns the tenant does not use (no business units, teams or criticality set).
     unused = {c for c in ("business_unit", "teams", "business_criticality")
               if not any(r[c] for r in app_rows)}
     write_csv(out / "findings.csv", findings, [c for c in FINDING_COLUMNS if c not in unused])
